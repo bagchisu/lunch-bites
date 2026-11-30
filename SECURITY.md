@@ -4,51 +4,36 @@ The browser holds the credential. There is no client secret and no trusted backe
 Lunch Money and the configured public HTTPS API are trusted protocol peers; callback
 links and all returned data are untrusted until validated.
 
-- State binds the return to the saved authorization attempt.
-- S256 PKCE binds the code to the verifier stored on this device.
+This is a static Vite browser app with a public OAuth client, no client secret, and
+no backend. Its same-tab authorization redirect reloads the page, so the browser-only
+policy permits `sessionStorage` for the pending OAuth state, PKCE verifier, and
+same-site return path for at most five minutes; the attempt is consumed before
+callback validation or code exchange. The access token and its absolute `expires_at`
+(calculated from OAuth `expires_in`) are stored only in the same tab's
+`sessionStorage`, until expiry or tab close. No refresh token is requested, stored,
+or used. This is a narrow exception for this browser app, not secure storage and
+not equivalent to native OS secure storage: same-origin JavaScript can read these
+values, so this design does not protect them from XSS. OAuth credentials are not
+stored in `localStorage`.
+
+- State binds the callback to the saved, short-lived authorization attempt.
+- S256 PKCE binds the code to its verifier; the verifier is removed before exchange.
 - The exact redirect scheme, authority, and path must match.
-- Every attempt is deleted before success or failure processing and expires
-  after five minutes of sample application policy.
-- Credentials and pending attempts use `expo-secure-store`, not AsyncStorage or
-  ordinary preferences.
+- The callback issuer must match the configured Lunch Money issuer, and OAuth
+  callback parameters are removed from the URL before further processing.
+- The pending attempt is deleted before callback validation or exchange and expires
+  after five minutes.
+- The `expires_at` value is validated on page load; expired token and expiry entries
+  are removed. Closing the tab clears the browser session.
 - Authorization is not complete after token exchange. The SDK calls `/v2/me`,
-  and the app checks the properties it needs; only then do the user ID and name
-  establish the active identity and the pair (`id`, `account_id`) identify the
-  local connection. Two identities may therefore hold separate credentials for
-  the same shared account. Browser cookies, tokens, and budget names are never
-  identity keys.
-- React state receives only connection summaries. Credential sets remain in
-  secure storage, summaries for other Lunch Money users remain hidden, and
-  credentials are loaded only for an active-budget operation.
-- Refresh is serialized, marks the old set unusable before the network request,
-  requires a rotated refresh token, and replaces the active account's complete
-  set atomically without changing another account.
+  and the app checks the user and account identifiers it needs before initializing
+  a capability. This app does not maintain a multi-identity credential store; it is
+  single-user-per-tab software, not a multi-user security boundary.
 - Tokens, codes, verifiers, callback URLs, raw responses, and exception text are
-  absent from logs, analytics, screenshots, normal UI state, and safe errors.
-  Failure logs contain only an error category, a network/HTTP/JSON/response
-  reason, and an HTTP status when one is available.
-- Authorization actions return only typed, display-safe outcomes after
-  `/v2/me` succeeds. No connected identity, budget count, or selector is shown
-  before that validation completes.
-- `/v2/me` is displayed only after the sample confirms that every user and
-  budget property needed by the screen is present.
-- Revocation and local reset apply only to the active connection and are
-  distinct. Reset cannot invalidate remote access. Reauthorizing an existing
-  account replaces its local credential record but does not claim the previous
-  remote grant was revoked.
+  not logged. OAuth failures are shown using display-safe messages.
 
-This web app is single-device-user software, not a multi-user security boundary.
-Connections from different Lunch Money identities can coexist in secure
-storage, but the UI and selection API expose only the identity established by
-the latest successful `/v2/me`. Production software that has its own user
-accounts must additionally bind every connection to a stable authenticated
-application-user identifier and prevent cross-user listing, selection, refresh,
-revocation, and deletion.
-
-A private-use scheme can be intercepted by another installed app on some
-platforms. It is acceptable for this local walkthrough, not the preferred
-production redirect. Use verified Universal Links/App Links where supported and
-review platform-specific redirect ownership, backup behavior, device compromise,
-screen capture, crash reporting, and accessibility exposure.
+The browser storage exception above does not apply to a product with application
+user accounts; that architecture needs its own secure credential storage and
+account-isolation design.
 
 No security-reporting contact is asserted until the repository owner confirms it.

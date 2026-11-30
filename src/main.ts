@@ -4,9 +4,11 @@ import { capabilityCatalog } from './capability-catalog';
 import type { CapabilityContext, UserInfo } from './capability';
 import {
   completeOAuthCallback,
+  getStoredAccessToken,
   getOAuthConfigurationError,
-  OAUTH_ACCESS_TOKEN_KEY,
+  removeStoredAccessToken,
   startOAuthAuthorization,
+  storeAccessToken,
 } from './oauth';
 
 const API_URL = 'https://api-alpha.lunchmoney.dev/v2';
@@ -43,9 +45,44 @@ export function startApplication(
   const updateBtn = document.getElementById('updateBtn');
   const budgetName = document.getElementById('budget-name');
 
-  let accessToken = sessionStorage.getItem(OAUTH_ACCESS_TOKEN_KEY) || '';
+  const storedSession = getStoredAccessToken();
+  let accessToken = storedSession?.accessToken || '';
   let isAuthenticated = false;
+  let tokenExpiryTimer: number | undefined;
   const configurationError = getOAuthConfigurationError();
+
+  function clearTokenExpiryTimer(): void {
+    if (tokenExpiryTimer !== undefined) {
+      window.clearTimeout(tokenExpiryTimer);
+      tokenExpiryTimer = undefined;
+    }
+  }
+
+  function scheduleTokenExpiry(expiresAt: number): void {
+    clearTokenExpiryTimer();
+    const expireSession = (): void => {
+      const remaining = expiresAt - Date.now();
+      if (remaining > 0) {
+        tokenExpiryTimer = window.setTimeout(expireSession, Math.min(remaining, 2_147_483_647));
+        return;
+      }
+      removeStoredAccessToken();
+      accessToken = '';
+      isAuthenticated = false;
+      if (oauthError) {
+        oauthError.textContent = 'Your Lunch Money session expired. Please connect again.';
+      }
+      if (!modal?.open) {
+        modal?.showModal();
+      }
+    };
+    expireSession();
+  }
+
+  if (storedSession) {
+    scheduleTokenExpiry(storedSession.expiresAt);
+  }
+
   if (connectBtn) {
     connectBtn.disabled = Boolean(configurationError);
   }
@@ -123,10 +160,21 @@ export function startApplication(
   async function loadAllData(
     token: string,
     callbackReturnUrl?: string,
+    expiresAt?: number,
   ): Promise<void> {
     if (!token) {
       modal?.showModal();
       return;
+    }
+
+    if (expiresAt !== undefined) {
+      if (expiresAt <= Date.now()) {
+        removeStoredAccessToken();
+        modal?.showModal();
+        return;
+      }
+      storeAccessToken(token, expiresAt);
+      scheduleTokenExpiry(expiresAt);
     }
 
     if (connectBtn) {
@@ -142,25 +190,38 @@ export function startApplication(
       if (userInfo.id === undefined || userInfo.account_id === undefined) {
         throw new Error('Lunch Money returned incomplete account information.');
       }
-    } catch (error) {
+    } catch {
       if (oauthError) {
         oauthError.textContent = 'Unable to verify the Lunch Money connection. Please connect again.';
       }
-      console.error('Error loading user data:', error);
       if (!modal?.open) {
         modal?.showModal();
       }
       if (connectBtn) {
         connectBtn.disabled = Boolean(getOAuthConfigurationError());
       }
-      sessionStorage.removeItem(OAUTH_ACCESS_TOKEN_KEY);
+      removeStoredAccessToken();
+      clearTokenExpiryTimer();
       accessToken = '';
+      isAuthenticated = false;
+      return;
+    }
+
+    if (expiresAt !== undefined && expiresAt <= Date.now()) {
+      removeStoredAccessToken();
+      clearTokenExpiryTimer();
+      accessToken = '';
+      if (oauthError) {
+        oauthError.textContent = 'Your Lunch Money session expired. Please connect again.';
+      }
+      if (!modal?.open) {
+        modal?.showModal();
+      }
       return;
     }
 
     accessToken = token;
     isAuthenticated = true;
-    sessionStorage.setItem(OAUTH_ACCESS_TOKEN_KEY, accessToken);
     if (budgetName) {
       budgetName.textContent = userInfo.budget_name || '';
     }
@@ -183,8 +244,8 @@ export function startApplication(
     if (initializeCapability) {
       try {
         await initializeCapability(context);
-      } catch (error) {
-        console.error('Error initializing capability:', error);
+      } catch {
+        // Capability failures may contain API response details; keep them out of logs.
       }
     }
     if (connectBtn) {
@@ -193,13 +254,20 @@ export function startApplication(
   }
 
   connectBtn?.addEventListener('click', () => {
+    if (connectBtn.disabled) {
+      return;
+    }
+    connectBtn.disabled = true;
+    if (oauthError) {
+      oauthError.textContent = '';
+    }
     void startOAuthAuthorization().catch((error: unknown) => {
-      console.error('Error starting Lunch Money authorization:', error);
       if (oauthError) {
         oauthError.textContent = error instanceof Error
           ? error.message
           : 'Unable to start Lunch Money authorization.';
       }
+      connectBtn.disabled = Boolean(getOAuthConfigurationError());
     });
   });
 
@@ -220,14 +288,13 @@ export function startApplication(
     try {
       const callback = await completeOAuthCallback();
       if (callback) {
-        await loadAllData(callback.accessToken, callback.returnUrl);
-      } else if (accessToken) {
-        await loadAllData(accessToken);
+        await loadAllData(callback.accessToken, callback.returnUrl, callback.expiresAt);
+      } else if (storedSession) {
+        await loadAllData(storedSession.accessToken, undefined, storedSession.expiresAt);
       } else {
         modal?.showModal();
       }
     } catch (error) {
-      console.error('Error completing Lunch Money authorization:', error);
       if (oauthError) {
         oauthError.textContent = error instanceof Error
           ? error.message
