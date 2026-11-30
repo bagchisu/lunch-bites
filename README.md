@@ -1,8 +1,8 @@
 # Lunch Bites
 
-[Try it out!](https://bagchisu.github.io/lunch-bites/)
+[Try it out Lunch Bites!](https://bagchisu.github.io/lunch-bites/)
 
-[Lunch Money](https://lunchmoney.app/) is a personal finance and budgeting website which organizes expenses into hierarchical [categories](https://lunchmoney.app/features/categories-tags) and associates [budgets](https://lunchmoney.app/features/budgeting/) with them. This web application, **Lunch Bites** consists experimental utilities using the [Lunch Money API](https://lunchmoney.dev/v2/docs). Authentication and API access is centralized, so that the utilities can focus only on the business logic based on the retrieved data. All data from Lunch Money API is read-only.
+**Lunch Bites** consists experimental utilities built on [Lunch Money](https://lunchmoney.app/), a personal finance and budgeting website. Authentication for [Lunch Money API](https://lunchmoney.dev/v2/docs) access is centralized, so that the utilities can focus only on the business logic based on the data from the API. All data access from Lunch Money is read-only.
 
 Here are the current set of utilities:
 
