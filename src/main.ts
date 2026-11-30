@@ -2,10 +2,15 @@ import './style.css'
 import appShell from './app-shell.html?raw';
 import { capabilityCatalog } from './capability-catalog';
 import type { CapabilityContext, UserInfo } from './capability';
+import {
+  completeOAuthCallback,
+  getOAuthConfigurationError,
+  OAUTH_ACCESS_TOKEN_KEY,
+  startOAuthAuthorization,
+} from './oauth';
 
-const API_URL = 'https://api.lunchmoney.dev/v2';
+const API_URL = 'https://api-alpha.lunchmoney.dev/v2';
 const ME_ENDPOINT = '/me';
-const TOKEN_STORAGE_KEY = 'lunch-bites.access-token';
 
 export async function getInfo(accessToken: string, endpoint: string): Promise<any> {
   const requestUrl = `${API_URL}${endpoint}`;
@@ -32,16 +37,21 @@ export function startApplication(
   if (!capabilityRoot) {
     throw new Error('The shared application shell must include an element with id "capability-root".');
   }
-  const modal = document.getElementById('apiKeyModal') as HTMLDialogElement | null;
-  const apiKeyForm = document.getElementById('apiKeyForm') as HTMLFormElement | null;
-  const apiKeyInput = document.getElementById('apiKeyInput') as HTMLInputElement | null;
-  const apiKeyError = document.getElementById('apiKeyError');
-  const saveBtn = document.getElementById('saveBtn');
+  const modal = document.getElementById('oauthModal') as HTMLDialogElement | null;
+  const oauthError = document.getElementById('oauthError');
+  const connectBtn = document.getElementById('connectBtn') as HTMLButtonElement | null;
   const updateBtn = document.getElementById('updateBtn');
   const budgetName = document.getElementById('budget-name');
 
-  let accessToken = sessionStorage.getItem(TOKEN_STORAGE_KEY) || '';
+  let accessToken = sessionStorage.getItem(OAUTH_ACCESS_TOKEN_KEY) || '';
   let isAuthenticated = false;
+  const configurationError = getOAuthConfigurationError();
+  if (connectBtn) {
+    connectBtn.disabled = Boolean(configurationError);
+  }
+  if (configurationError && oauthError) {
+    oauthError.textContent = configurationError;
+  }
 
   const capabilityNav = document.getElementById('capability-nav');
   const currentPath = window.location.pathname;
@@ -110,44 +120,59 @@ export function startApplication(
     capabilityRoot.append(header, home);
   }
 
-  async function loadAllData() {
-    const enteredToken = apiKeyInput?.value.trim() || '';
-    if (!enteredToken) {
+  async function loadAllData(
+    token: string,
+    callbackReturnUrl?: string,
+  ): Promise<void> {
+    if (!token) {
       modal?.showModal();
       return;
     }
 
-    if (saveBtn instanceof HTMLButtonElement) {
-      saveBtn.disabled = true;
+    if (connectBtn) {
+      connectBtn.disabled = true;
     }
-    if (apiKeyError) {
-      apiKeyError.textContent = '';
+    if (oauthError) {
+      oauthError.textContent = '';
     }
 
     let userInfo: UserInfo;
     try {
-      userInfo = await getInfo(enteredToken, ME_ENDPOINT);
+      userInfo = await getInfo(token, ME_ENDPOINT);
+      if (userInfo.id === undefined || userInfo.account_id === undefined) {
+        throw new Error('Lunch Money returned incomplete account information.');
+      }
     } catch (error) {
-      if (apiKeyError) {
-        apiKeyError.textContent = 'Unable to verify this API key. Check the key and try again.';
+      if (oauthError) {
+        oauthError.textContent = 'Unable to verify the Lunch Money connection. Please connect again.';
       }
       console.error('Error loading user data:', error);
       if (!modal?.open) {
         modal?.showModal();
       }
-      if (saveBtn instanceof HTMLButtonElement) {
-        saveBtn.disabled = false;
+      if (connectBtn) {
+        connectBtn.disabled = Boolean(getOAuthConfigurationError());
       }
+      sessionStorage.removeItem(OAUTH_ACCESS_TOKEN_KEY);
+      accessToken = '';
       return;
     }
 
-    accessToken = enteredToken;
+    accessToken = token;
     isAuthenticated = true;
-    sessionStorage.setItem(TOKEN_STORAGE_KEY, accessToken);
+    sessionStorage.setItem(OAUTH_ACCESS_TOKEN_KEY, accessToken);
     if (budgetName) {
       budgetName.textContent = userInfo.budget_name || '';
     }
     modal?.close();
+
+    if (callbackReturnUrl) {
+      const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+      if (callbackReturnUrl !== currentUrl) {
+        window.location.replace(callbackReturnUrl);
+        return;
+      }
+    }
 
     const context: CapabilityContext = {
       accessToken,
@@ -162,17 +187,26 @@ export function startApplication(
         console.error('Error initializing capability:', error);
       }
     }
-    if (saveBtn instanceof HTMLButtonElement) {
-      saveBtn.disabled = false;
+    if (connectBtn) {
+      connectBtn.disabled = Boolean(getOAuthConfigurationError());
     }
   }
 
-  apiKeyForm?.addEventListener('submit', (event) => {
-    event.preventDefault();
-    void loadAllData();
+  connectBtn?.addEventListener('click', () => {
+    void startOAuthAuthorization().catch((error: unknown) => {
+      console.error('Error starting Lunch Money authorization:', error);
+      if (oauthError) {
+        oauthError.textContent = error instanceof Error
+          ? error.message
+          : 'Unable to start Lunch Money authorization.';
+      }
+    });
   });
 
   updateBtn?.addEventListener('click', () => {
+    if (oauthError) {
+      oauthError.textContent = configurationError || '';
+    }
     modal?.showModal();
   });
 
@@ -182,11 +216,24 @@ export function startApplication(
     }
   });
 
-  if (apiKeyInput) {
-    apiKeyInput.value = accessToken;
-  }
-  modal?.showModal();
-  if (accessToken) {
-    void loadAllData();
-  }
+  void (async () => {
+    try {
+      const callback = await completeOAuthCallback();
+      if (callback) {
+        await loadAllData(callback.accessToken, callback.returnUrl);
+      } else if (accessToken) {
+        await loadAllData(accessToken);
+      } else {
+        modal?.showModal();
+      }
+    } catch (error) {
+      console.error('Error completing Lunch Money authorization:', error);
+      if (oauthError) {
+        oauthError.textContent = error instanceof Error
+          ? error.message
+          : 'Unable to complete Lunch Money authorization.';
+      }
+      modal?.showModal();
+    }
+  })();
 }

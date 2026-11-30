@@ -22,13 +22,15 @@ This utility looks at recurring income and expenses in cash accounts for the nex
 
 ## Getting started
 
-[Install Node.js](https://nodejs.org/en/download) and clone this repo. Then run locally using `npm run dev`. A [Lunch Money access token](https://my.lunchmoney.app/developers) is required. NOTE: The access token remains local to the user's browser and is sent only to Lunch Money API.
+[Install Node.js](https://nodejs.org/en/download) and clone this repo. Copy `.env.example` to `.env`, add the public OAuth client ID and registered redirect URI, then run locally using `npm run dev`.
+
+Register the app as a **Native or public client** in the [Lunch Money Alpha Developer Portal](https://alpha.lunchmoney.app/developers). This setup targets the Alpha OAuth and API environment. Browser-based apps use OAuth authorization code flow with PKCE and must not use a client secret. Configure the registered redirect URI to match `OAUTH_REDIRECT_URI` exactly; the client must include the `me:read` scope and the read scopes required by the enabled capabilities. OAuth access tokens are kept in the current browser session and sent only to the Lunch Money API.
 
 That's it for now! Stay tuned for other utilities.
 
 ## For developers: how to add a new capability
 
-All pages provide only a minimal HTML document with an `#application-root`. The shared layout in `src/app-shell.html` supplies the navigation, API-key dialog, and content area, so the sidebar is maintained in one place. The links and home-page cards are both generated from `src/capability-catalog.ts`.
+All pages provide only a minimal HTML document with an `#application-root`. The shared layout in `src/app-shell.html` supplies the navigation, OAuth connection dialog, and content area, so the sidebar is maintained in one place. The links and home-page cards are both generated from `src/capability-catalog.ts`.
 
 A capability page provides a `Capability` from `src/capability.ts`, supplying its markup and initializer. The application injects that markup into the shared content area and invokes the initializer with the authenticated API context.
 
