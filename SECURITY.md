@@ -31,9 +31,3 @@ stored in `localStorage`.
   single-user-per-tab software, not a multi-user security boundary.
 - Tokens, codes, verifiers, callback URLs, raw responses, and exception text are
   not logged. OAuth failures are shown using display-safe messages.
-
-The browser storage exception above does not apply to a product with application
-user accounts; that architecture needs its own secure credential storage and
-account-isolation design.
-
-No security-reporting contact is asserted until the repository owner confirms it.
