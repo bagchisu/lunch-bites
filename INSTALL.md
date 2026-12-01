@@ -4,7 +4,7 @@
 
 Register the app as a **Native or public client** in the [Lunch Money Alpha Developer Portal](https://alpha.lunchmoney.app/developers). This setup targets the Alpha OAuth and API environment. Browser-based apps use OAuth authorization code flow with PKCE and must not use a client secret. Configure the registered redirect URI to match `OAUTH_REDIRECT_URI` exactly; the client must include the `me:read` scope and the read scopes required by the enabled capabilities.
 
-The redirect URI must have no query or fragment. For local development, use a loopback URL such as `http://localhost:5173/`; for GitHub Pages, include the project path (for this repository, `/lunch-bites/`) on the deployed HTTPS origin. The app checks the callback's origin and exact path against the configured URI.
+The redirect URI must have no query or fragment. This project uses the `/lunch-bites/` Vite base path in both local development and GitHub Pages, so the local redirect URI is `http://localhost:5173/lunch-bites/`. Register the URI you use in Lunch Money and configure the exact same value in `OAUTH_REDIRECT_URI`. The app checks that the callback's origin and path match both the configured URI and the Vite base path.
 
 For the same-tab OAuth redirect, the short-lived state, PKCE verifier, and return path are held in `sessionStorage` for up to five minutes and consumed before the authorization code is exchanged. The access token and its expiry are also held in `sessionStorage` until the token expires or the tab closes; reconnect after that. No refresh token or client secret is used. See [SECURITY.md](./SECURITY.md) for the browser-specific storage policy.
 

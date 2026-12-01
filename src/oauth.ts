@@ -36,12 +36,13 @@ export function getOAuthConfigurationError(): string | undefined {
     if (
       (redirectUrl.protocol !== 'https:' && !isLocalHttpRedirect) ||
       redirectUrl.origin !== window.location.origin ||
+      redirectUrl.pathname !== import.meta.env.BASE_URL ||
       redirectUrl.username ||
       redirectUrl.password ||
       redirectUrl.search ||
       redirectUrl.hash
     ) {
-      return 'OAUTH_REDIRECT_URI must be this site’s HTTPS URL, or a loopback HTTP URL for local development, without credentials, query, or fragment.';
+      return `OAUTH_REDIRECT_URI must use this site’s HTTPS URL, or a loopback HTTP URL for local development, and the app path ${import.meta.env.BASE_URL} without credentials, query, or fragment.`;
     }
   } catch {
     return 'OAUTH_REDIRECT_URI must be an absolute URL.';
