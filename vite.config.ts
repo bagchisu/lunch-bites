@@ -1,7 +1,8 @@
 import { readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
+import type { UserConfig } from 'vite';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 const pagesRoot = resolve(root, 'src/pages');
@@ -11,7 +12,7 @@ const capabilityPageRoutes = new Map(
   capabilityPageFiles.map((file) => [`${base}${file}`, `${base}src/pages/${file}`]),
 );
 
-export default defineConfig({
+const config: UserConfig = {
   base,
   plugins: [
     {
@@ -59,4 +60,15 @@ export default defineConfig({
       },
     },
   },
+};
+
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, root, '');
+  return {
+    ...config,
+    define: {
+      __OAUTH_CLIENT_ID__: JSON.stringify(env.OAUTH_CLIENT_ID ?? ''),
+      __OAUTH_REDIRECT_URI__: JSON.stringify(env.OAUTH_REDIRECT_URI ?? ''),
+    },
+  };
 });
