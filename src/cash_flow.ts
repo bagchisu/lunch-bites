@@ -1,6 +1,13 @@
 import './cash_flow.css';
 import { startApplication } from './main';
 import type { CapabilityContext } from './capability';
+import type { AnyMxRecord } from 'node:dns';
+
+google.charts.load('current', { packages: ['annotationchart'] });
+const chartApiReady = new Promise<void>((resolve) => {
+  google.charts.setOnLoadCallback(resolve);
+});
+
 
 let appContext: CapabilityContext;
 
@@ -80,15 +87,16 @@ async function loadRecurringItems(horizonDays: number): Promise<Map<number, any[
   return pendingDebits;
 }
 
-function showCashFlowTable(pendingDebits: Map<number, any[]>) {
-  function checkConsistentLocalCurrency(items: any[], currency: string): boolean {
-    for (const item of items) {
-      if (item.currency !== currency) {
-        return false;
-      }
+function checkConsistentLocalCurrency(items: any[], currency: string): boolean {
+  for (const item of items) {
+    if (item.currency !== currency) {
+      return false;
     }
-    return true;
   }
+  return true;
+}
+/*
+function showCashFlowTable(pendingDebits: Map<number, any[]>) {
   const accountsDiv = document.getElementById('cash-flow-results');
   if (accountsDiv) {
     accountsDiv.replaceChildren();
@@ -171,6 +179,117 @@ function showCashFlowTable(pendingDebits: Map<number, any[]>) {
     }
   }
 }
+*/
+async function showCashFlowChart(pendingDebits: Map<number, any[]>) {
+  await chartApiReady;
+  const accountsDiv = document.getElementById('cash-flow-results');
+  if (accountsDiv) {
+    accountsDiv.replaceChildren();
+    for (const account of cashAccounts.values()) {
+      const header = document.createElement('h3');
+      header.textContent = account.display_name;
+      accountsDiv.appendChild(header);
+      const balanceParagraph = document.createElement('p');
+      balanceParagraph.textContent = `Balance: ${Number(account.balance).toFixed(2)} ${account.currency.toUpperCase()}`;
+      const primaryCurrency = appContext.userInfo?.primary_currency;
+      if (primaryCurrency && account.currency !== primaryCurrency){
+        balanceParagraph.textContent += ` (${Number(account.to_base).toFixed(2)} ${primaryCurrency.toUpperCase()})`;
+      }
+      accountsDiv.appendChild(balanceParagraph);
+      const accountDebits = pendingDebits.get(account.id) ?? [];
+      // use local currency if all debits are in the same currency as the account, otherwise use primary currency
+      const useLocalCurrency = checkConsistentLocalCurrency(accountDebits, account.currency);
+      const minimumLocalBalance = minimumBalances.get(account.id) ?? 0; // minimum balance is stored in the account's local currency
+      const minimumBalanceLabel = document.createElement('label');
+      minimumBalanceLabel.append(`Minimum balance (${account.currency.toUpperCase()}): `);
+      const minimumBalanceInput = document.createElement('input');
+      minimumBalanceInput.type = 'number';
+      minimumBalanceInput.min = '0';
+      minimumBalanceInput.step = '1';
+      minimumBalanceInput.value = minimumLocalBalance.toString();
+      minimumBalanceInput.setAttribute('aria-label', `Minimum balance for ${account.display_name}`);
+      minimumBalanceInput.addEventListener('change', () => {
+        if (!minimumBalanceInput.validity.valid) {
+          return;
+        }
+        if (minimumBalanceInput.value === '') {
+          minimumBalances.delete(account.id);
+        } else {
+          minimumBalances.set(account.id, Number(minimumBalanceInput.value));
+        }
+        saveMinimumBalances();
+        showCashFlowChart(pendingDebits);
+      });
+      minimumBalanceLabel.appendChild(minimumBalanceInput);
+      accountsDiv.appendChild(minimumBalanceLabel);
+      const balanceConversionRate = Number(account.balance) !== 0 ? Number(account.to_base) / Number(account.balance) : undefined;
+      const minimumBalanceInDisplayCurrency = useLocalCurrency
+        ? minimumLocalBalance
+        : balanceConversionRate === undefined ? 0 : minimumLocalBalance * balanceConversionRate;
+      if (accountDebits && accountDebits.length > 0) {
+        const chart_div = document.createElement('div');
+        accountsDiv.appendChild(chart_div);
+        chart_div.classList.add('cash-flow-chart-div');
+        const chart_div_styles = getComputedStyle(chart_div);
+        chart_div.style.width = chart_div_styles.width;
+        chart_div.style.height = chart_div_styles.height;
+        const chart = new google.visualization.AnnotationChart(chart_div);
+        const data = new google.visualization.DataTable();
+        data.addColumn('date', 'Date');
+        data.addColumn('number', 'Balance');
+        data.addColumn('string', 'Annotation title');
+        data.addColumn('string', 'Annotation text');
+        data.addColumn('number', 'Minimum Balance');
+        let balanceAfter = Number(useLocalCurrency ? account.balance : account.to_base);
+        const startDate = new Date(accountDebits[0].expected_date);
+        data.addRow([startDate, null, null, null, minimumBalanceInDisplayCurrency]);
+        var replenishByDate: Date | null = null;
+        for (const debit of accountDebits) {
+          const debitDate = new Date(debit.expected_date);
+          data.addRow([debitDate, balanceAfter, 
+            debit.payee, `${useLocalCurrency ? debit.amount.toFixed(2) : Number(debit.to_base).toFixed(2)}`, minimumBalanceInDisplayCurrency]);
+          balanceAfter -= useLocalCurrency ? debit.amount : Number(debit.to_base);
+          data.addRow([debitDate, balanceAfter, null, null, minimumBalanceInDisplayCurrency]);
+          if (replenishByDate === null && balanceAfter < minimumBalanceInDisplayCurrency) {
+            replenishByDate = debitDate;
+          }
+        }
+        const endDate = new Date(accountDebits[accountDebits.length - 1].expected_date);
+        data.addRow([endDate, null, null, null, minimumBalanceInDisplayCurrency]);
+        const options: any = {
+          fill: 20,
+          displayAnnotations: true,
+          displayZoomButtons: false,
+          displayRangeSelector: false,
+          colors: ['#0000FF', '#FF0000'],
+          thickness: 2,
+          scaleType: 'allfixed',
+          legendPosition: 'sameRow',
+          table: {
+            sortAscending: true,
+          }
+        };
+        chart.draw(data, options);
+
+        if (balanceAfter < minimumBalanceInDisplayCurrency) {
+          const replenishParagraph = document.createElement('p');
+          const replenishAmount = minimumBalanceInDisplayCurrency - balanceAfter;
+          replenishParagraph.innerHTML = `<strong>Minimum replenishment needed: ${replenishAmount.toFixed(2)} ${useLocalCurrency ? account.currency.toUpperCase() : primaryCurrency?.toUpperCase()}</strong>`;
+          if (replenishByDate) {
+            replenishParagraph.innerHTML += ` by ${replenishByDate.toLocaleDateString(undefined, {
+              weekday: 'long',
+              year: 'numeric',
+              month: 'long',
+              day: 'numeric',
+            })}`;
+          }
+          accountsDiv.appendChild(replenishParagraph);
+        }
+      }
+    }
+  }
+}
+
 export async function checkCashFlow(context: CapabilityContext) {
   appContext = context;
   await initializeCashAccounts();
@@ -185,7 +304,7 @@ export async function checkCashFlow(context: CapabilityContext) {
     }
     horizonInput.setCustomValidity('');
     const pendingDebits = await loadRecurringItems(horizonDays);
-    showCashFlowTable(pendingDebits);
+    showCashFlowChart(pendingDebits);
   };
   horizonInput.addEventListener('change', updateCashFlow);
   await updateCashFlow();
